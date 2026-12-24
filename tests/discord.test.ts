@@ -8,7 +8,7 @@ import {
   isAdminAllowed,
   commandDefinitions,
 } from "../src/commands";
-import type { DailyMenu } from "../src/model";
+import { MealSchema, type DailyMenu } from "../src/model";
 import { meal as transcribeMeal } from "./fixtures";
 const day: DailyMenu = {
   date: "2026-10-16",
@@ -82,6 +82,50 @@ test.each(["today", "tomorrow", "search"])(
     );
   },
 );
+
+test("attaches the PDF capture of each uncertain meal resolved against the menu JSON", () => {
+  const image = "archive/2026/0001_2026-10-12_2026-10-18/2026-10-16-lunch.png";
+  const lunch = {
+    ...transcribeMeal("野菜サラダ", ["OCR要確認 (0.72): 野菜サラダ"]),
+    issueImage: image,
+  };
+  const embeds = responseFor(
+    "today",
+    { ...day, lunch },
+    day.date,
+    "https://example.com/menu/kondate.json",
+  ).embeds!.map((embed) => embed.toJSON());
+  expect(embeds).toHaveLength(2);
+  expect(embeds[1]!.title).toBe("⚠️ 昼食の確認が必要な箇所");
+  expect(embeds[1]!.image!.url).toBe(`https://example.com/menu/${image}`);
+});
+
+test("adds no capture embeds when the API provides no images", () => {
+  const lunch = transcribeMeal("野菜サラダ", ["OCR要確認 (0.72): 野菜サラダ"]);
+  expect(
+    responseFor(
+      "today",
+      { ...day, lunch },
+      day.date,
+      "https://example.com/kondate.json",
+    ).embeds,
+  ).toHaveLength(1);
+});
+
+test.each([
+  "https://evil.example/a.png",
+  "//evil.example/a.png",
+  "archive/../../a.png",
+  42,
+])("ignores the unusable capture path %p without rejecting the menu", (path) => {
+  const parsed = MealSchema.parse({
+    ...transcribeMeal("ごはん"),
+    issueImage: path,
+  });
+  expect(parsed.text).toBe("ごはん");
+  expect(parsed.issueImage).toBeUndefined();
+});
+
 test("missing tomorrow never substitutes today and replies privately", () => {
   const r = responseFor("tomorrow", null, "2026-10-17");
   expect(r.ephemeral).toBe(true);

@@ -28,6 +28,12 @@ const weekdays = [
   "日曜日",
 ];
 
+const mealNames = [
+  ["breakfast", "朝食"],
+  ["lunch", "昼食"],
+  ["dinner", "夕食"],
+] as const;
+
 const serviceFooter = {
   text: "香川高専 寮食検索サービス",
   iconURL:
@@ -112,13 +118,29 @@ export function makeEmbed(day: DailyMenu, label: string): EmbedBuilder {
       url: PDF_URL,
     })
     .addFields(
-      ...(["breakfast", "lunch", "dinner"] as const).map((key, i) => ({
-        name: ["朝食", "昼食", "夕食"][i]!,
+      ...mealNames.map(([key, name]) => ({
+        name,
         value: mealFieldValue(day[key]),
         inline: true,
       })),
     )
     .setFooter(serviceFooter);
+}
+
+export function makeIssueEmbeds(
+  day: DailyMenu,
+  menuJsonUrl: string,
+): EmbedBuilder[] {
+  return mealNames.flatMap(([key, name]) => {
+    const { issueImage, warnings } = day[key];
+    if (!issueImage || !warnings.length) return [];
+    return [
+      new EmbedBuilder()
+        .setTitle(`⚠️ ${name}の確認が必要な箇所`)
+        .setColor(0xf1c40f)
+        .setImage(new URL(issueImage, menuJsonUrl).href),
+    ];
+  });
 }
 
 export function makeHelpEmbed(): EmbedBuilder {
@@ -150,6 +172,7 @@ export function responseFor(
   command: string,
   day: DailyMenu | null,
   date: string,
+  menuJsonUrl?: string,
 ): { ephemeral: boolean; content?: string; embeds?: EmbedBuilder[] } {
   const ephemeral = command !== "today";
   if (!day)
@@ -173,7 +196,10 @@ export function responseFor(
   return {
     ephemeral,
     ...(notices.length ? { content: notices.join("\n") } : {}),
-    embeds: [makeEmbed(day, label)],
+    embeds: [
+      makeEmbed(day, label),
+      ...(menuJsonUrl ? makeIssueEmbeds(day, menuJsonUrl) : []),
+    ],
   };
 }
 
@@ -248,6 +274,7 @@ export async function handleCommand(
       name,
       await store.find(target),
       target,
+      config.menuJsonUrl,
     );
     await interaction.editReply({ ...message, allowedMentions: { parse: [] } });
   } catch (error) {
