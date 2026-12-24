@@ -9,6 +9,13 @@ export const MealSchema = z.object({
   text: z.string(),
   rawText: z.string(),
   warnings: z.array(z.string()),
+  // Optional capture of the uncertain PDF cell, relative to the menu JSON.
+  // An unusable path only drops the image, never the menu itself.
+  issueImage: z
+    .string()
+    .regex(/^archive\/(?:[\w-]+\/)+[\w-]+\.png$/)
+    .optional()
+    .catch(undefined),
 });
 
 export type Meal = z.infer<typeof MealSchema>;
